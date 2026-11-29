@@ -6,7 +6,7 @@ import { usePlayerPlayback, RATES } from "../hooks/usePlayerPlayback";
 import { usePlayerShortcuts } from "../hooks/usePlayerShortcuts";
 import { useFullscreen } from "../hooks/useFullscreen";
 import { useVideoRotation } from "../hooks/useVideoRotation";
-import { IconMaximize, IconMinimize, IconSkipBack, IconSkipForward, IconX } from "./icons";
+import { IconMaximize, IconMinimize, IconPause, IconPlay, IconSkipBack, IconSkipForward, IconVolume, IconVolumeMute, IconX } from "./icons";
 
 interface PlayerViewProps {
   video: Video;
@@ -65,7 +65,8 @@ export function PlayerView({ video, initialPosition, onClose, onProgress, onFall
     skip: playback.skip,
     togglePlay: playback.togglePlay,
     toggleFullscreen,
-    toggleMute: playback.clearAutoMuted,
+    toggleMute: playback.toggleMute,
+    adjustVolume: playback.adjustVolume,
     stepRate: playback.stepRate,
   });
 
@@ -80,6 +81,9 @@ export function PlayerView({ video, initialPosition, onClose, onProgress, onFall
                 src={playback.playSrc}
                 onTimeUpdate={playback.handleTimeUpdate}
                 onLoadedMetadata={playback.handleLoadedMetadata}
+                onPlay={playback.handlePlay}
+                onPause={playback.handlePause}
+                onVolumeChange={playback.handleVolumeChange}
                 onEnded={playback.handleEnded}
                 onError={() => { void playback.handlePlaybackError(); }}
                 onClick={playback.togglePlay}
@@ -191,7 +195,7 @@ export function PlayerView({ video, initialPosition, onClose, onProgress, onFall
             <span>{formatTime(playback.duration)}</span>
           </div>
 
-          <div className="player-rate flex items-center gap-3">
+          <div className="player-rate flex flex-wrap items-center justify-center gap-2.5">
             <button
               onClick={() => playback.stepVideo(-1)}
               disabled={!playlist || playlist.length < 2}
@@ -201,6 +205,14 @@ export function PlayerView({ video, initialPosition, onClose, onProgress, onFall
               <IconSkipBack /> 上一个
             </button>
             <button
+              onClick={playback.togglePlay}
+              className="player-play-btn inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 transition"
+              aria-label={playback.playing ? "暂停" : "播放"}
+              title={playback.playing ? "暂停（空格）" : "播放（空格）"}
+            >
+              {playback.playing ? <IconPause size={17} /> : <IconPlay size={17} />}
+            </button>
+            <button
               onClick={() => playback.stepVideo(1)}
               disabled={!playlist || playlist.length < 2}
               className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/15 px-3 py-1.5 text-xs text-white/90 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
@@ -208,6 +220,28 @@ export function PlayerView({ video, initialPosition, onClose, onProgress, onFall
             >
               下一个 <IconSkipForward />
             </button>
+            <div className="player-volume flex items-center gap-1.5 rounded-full bg-white/10 px-2 py-1.5">
+              <button
+                type="button"
+                onClick={playback.toggleMute}
+                className="grid h-6 w-6 place-items-center text-white/90 hover:text-white"
+                aria-label={playback.muted || playback.volume === 0 ? "取消静音" : "静音"}
+                title={playback.muted || playback.volume === 0 ? "取消静音（M）" : "静音（M）"}
+              >
+                {playback.muted || playback.volume === 0 ? <IconVolumeMute size={16} /> : <IconVolume size={16} />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={playback.volume}
+                onChange={playback.changeVolume}
+                className="player-volume-range w-20 accent-blue-500"
+                aria-label="音量"
+                title={`音量 ${Math.round(playback.volume * 100)}%`}
+              />
+            </div>
             <select
               value={playback.rate}
               onChange={playback.changeRate}

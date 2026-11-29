@@ -5,13 +5,14 @@ interface PlayerShortcutActions {
   togglePlay: () => void;
   toggleFullscreen: () => void;
   toggleMute: () => void;
+  adjustVolume: (delta: number) => void;
   /** ↑↓ 步进倍速：+1 加速 / -1 减速，挡位与控制条下拉一致 */
   stepRate: (delta: number) => void;
 }
 
 // 通用播放器快捷键：空格 播放/暂停，←→ ±10 秒，F 全屏，M 静音，↑↓ 步进倍速，Shift+↑↓ 音量
 export function usePlayerShortcuts(videoRef: RefObject<HTMLVideoElement | null>, actions: PlayerShortcutActions) {
-  const { skip, togglePlay, toggleFullscreen, toggleMute, stepRate } = actions;
+  const { skip, togglePlay, toggleFullscreen, toggleMute, adjustVolume, stepRate } = actions;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -30,14 +31,11 @@ export function usePlayerShortcuts(videoRef: RefObject<HTMLVideoElement | null>,
         toggleFullscreen();
       } else if (e.key.toLowerCase() === "m") {
         e.preventDefault();
-        el.muted = !el.muted;
         toggleMute();
       } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
         e.preventDefault();
         if (e.shiftKey) {
-          // Shift 档是音量：加大音量时顺手解除静音，不然加了也听不见
-          el.volume = e.key === "ArrowUp" ? Math.min(1, el.volume + 0.1) : Math.max(0, el.volume - 0.1);
-          if (e.key === "ArrowUp") el.muted = false;
+          adjustVolume(e.key === "ArrowUp" ? 0.1 : -0.1);
         } else {
           stepRate(e.key === "ArrowUp" ? 1 : -1);
         }
@@ -45,5 +43,5 @@ export function usePlayerShortcuts(videoRef: RefObject<HTMLVideoElement | null>,
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [videoRef, skip, togglePlay, toggleFullscreen, toggleMute, stepRate]);
+  }, [videoRef, skip, togglePlay, toggleFullscreen, toggleMute, adjustVolume, stepRate]);
 }
