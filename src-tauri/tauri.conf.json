@@ -1,6 +1,6 @@
 {
   "productName": "viewman",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.viewman.app",
   "build": {
     "frontendDist": "../dist",
@@ -21,7 +21,9 @@
       "csp": null,
       "assetProtocol": {
         "enable": true,
-        "scope": ["**"]
+        "scope": [
+          "**"
+        ]
       }
     }
   },

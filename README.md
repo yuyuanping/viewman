@@ -12,6 +12,8 @@
 | [开发与构建](docs/DEVELOPMENT.md) | 环境、开发、打包、测试、数据目录 |
 | [安全模型](docs/SECURITY.md) | 本地化、CSP/权限取舍、删除与进程安全 |
 | [日志与排查](docs/TROUBLESHOOTING.md) | 日志方案、数据目录、常见问题 |
+| [版本发布](docs/RELEASING.md) | 版本号同步、CI、GitHub PR / 标签 / Release 流程 |
+| [更新日志](CHANGELOG.md) | 各版本功能与兼容性说明 |
 
 历史规格与实现计划见 `docs/superpowers/`。
 
