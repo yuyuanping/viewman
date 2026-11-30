@@ -342,6 +342,172 @@ pub fn get_image_sigs_scoped(conn: &Connection, roots: &[String]) -> Result<Vec<
     get_image_sigs_where(conn, &where_clause, &values)
 }
 
+/// DINOv2 搜索所需的轻量图片行；向量从独立缓存表按文件修改时间匹配。
+pub const DINO_EMBEDDING_BYTES: usize = 384;
+
+pub struct DinoImage {
+    pub id: String,
+    pub path: String,
+    pub modified_at: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DinoIndexCounts {
+    pub total: usize,
+    pub indexed: usize,
+    pub skipped: usize,
+}
+
+/// 索引工作线程只取下一页缺失记录；游标走主键索引，不搬运已生成的向量。
+pub fn get_pending_dino_batch(
+    conn: &Connection,
+    roots: &[String],
+    after_id: Option<&str>,
+    limit: usize,
+) -> Result<Vec<DinoImage>> {
+    let (scope, roots_values) = scope_clause(roots);
+    let mut filters = vec![format!(
+        "(d.image_id IS NULL OR length(d.embedding) NOT IN (0, {DINO_EMBEDDING_BYTES}))"
+    )];
+    let mut values: Vec<rusqlite::types::Value> =
+        roots_values.into_iter().map(Into::into).collect();
+    if let Some(scope) = scope {
+        filters.push(scope);
+    }
+    if let Some(after_id) = after_id {
+        filters.push("i.id > ?".into());
+        values.push(after_id.to_owned().into());
+    }
+    values.push(i64::try_from(limit).unwrap_or(i64::MAX).into());
+    let mut stmt = conn.prepare(&format!(
+        "SELECT i.id, i.path, i.modified_at FROM images i
+         LEFT JOIN image_dino_embeddings d ON d.image_id = i.id AND d.modified_at IS i.modified_at
+         WHERE {} ORDER BY i.id LIMIT ?",
+        filters.join(" AND ")
+    ))?;
+    let rows = stmt
+        .query_map(rusqlite::params_from_iter(values), |row| {
+            Ok(DinoImage {
+                id: row.get(0)?,
+                path: row.get(1)?,
+                modified_at: row.get(2)?,
+            })
+        })?
+        .collect::<Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+fn dino_counts(
+    conn: &Connection,
+    roots: &[String],
+    ids: Option<&[&str]>,
+) -> Result<DinoIndexCounts> {
+    if ids.is_some_and(|ids| ids.is_empty()) {
+        return Ok(DinoIndexCounts::default());
+    }
+    let (scope, roots_values) = scope_clause(roots);
+    let mut filters = Vec::new();
+    let mut values: Vec<rusqlite::types::Value> =
+        roots_values.into_iter().map(Into::into).collect();
+    if let Some(scope) = scope {
+        filters.push(scope);
+    }
+    if let Some(ids) = ids {
+        filters.push(format!("i.id IN ({})", vec!["?"; ids.len()].join(",")));
+        values.extend(
+            ids.iter()
+                .map(|id| rusqlite::types::Value::Text((*id).to_owned())),
+        );
+    }
+    let where_clause = if filters.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", filters.join(" AND "))
+    };
+    conn.query_row(
+        &format!(
+            "SELECT count(*),
+                coalesce(sum(length(d.embedding) = {DINO_EMBEDDING_BYTES}), 0),
+                coalesce(sum(length(d.embedding) = 0), 0)
+         FROM images i
+         LEFT JOIN image_dino_embeddings d ON d.image_id = i.id AND d.modified_at IS i.modified_at
+         {where_clause}"
+        ),
+        rusqlite::params_from_iter(values),
+        |row| {
+            Ok(DinoIndexCounts {
+                total: row.get(0)?,
+                indexed: row.get(1)?,
+                skipped: row.get(2)?,
+            })
+        },
+    )
+}
+
+pub fn get_dino_index_counts(conn: &Connection, roots: &[String]) -> Result<DinoIndexCounts> {
+    dino_counts(conn, roots, None)
+}
+
+/// 批末只核对本批已提交记录的长度与版本，不再回读全库 BLOB。
+pub fn get_dino_batch_counts(
+    conn: &Connection,
+    roots: &[String],
+    ids: &[&str],
+) -> Result<DinoIndexCounts> {
+    dino_counts(conn, roots, Some(ids))
+}
+
+pub fn get_dino_images_scoped(conn: &Connection, roots: &[String]) -> Result<Vec<DinoImage>> {
+    let (scope, values) = scope_clause(roots);
+    let where_clause = scope.map(|c| format!("WHERE {}", c)).unwrap_or_default();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id, path, modified_at FROM images {where_clause} ORDER BY id"
+    ))?;
+    let rows = stmt
+        .query_map(rusqlite::params_from_iter(values.iter()), |row| {
+            Ok(DinoImage {
+                id: row.get(0)?,
+                path: row.get(1)?,
+                modified_at: row.get(2)?,
+            })
+        })?
+        .collect::<Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub fn get_dino_embeddings(conn: &Connection) -> Result<Vec<(String, Option<String>, Vec<u8>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT d.image_id, d.modified_at, d.embedding
+         FROM image_dino_embeddings d
+         JOIN images i ON i.id = d.image_id AND i.modified_at IS d.modified_at",
+    )?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+pub fn save_dino_embeddings(
+    conn: &Connection,
+    updates: &[(String, Option<String>, Vec<u8>)],
+) -> Result<()> {
+    if updates.is_empty() {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT INTO image_dino_embeddings (image_id, modified_at, embedding)
+             SELECT ?1, ?2, ?3 FROM images WHERE id = ?1 AND modified_at IS ?2
+             ON CONFLICT(image_id) DO UPDATE SET modified_at=excluded.modified_at, embedding=excluded.embedding",
+        )?;
+        for (id, modified_at, embedding) in updates {
+            stmt.execute(rusqlite::params![id, modified_at, embedding])?;
+        }
+    }
+    tx.commit()
+}
+
 /// 一批指纹写回库（一次事务）：(image_id, phash, dhash, 指纹对应的文件修改时间)。
 /// 两枚出自同一次解码，所以总是一起写。
 pub fn save_image_sigs(
@@ -515,6 +681,115 @@ pub fn delete_images_by_ids(conn: &Connection, ids: &[String]) -> Result<()> {
 mod tests {
     use super::*;
     use crate::db::{sample_image, setup_test_db};
+
+    fn dino_row(conn: &Connection, id: &str, path: &str, modified: Option<&str>) {
+        conn.execute(
+            "INSERT INTO images(id,path,filename,file_size,modified_at) VALUES (?1,?2,?1,1,?3)",
+            params![id, path, modified],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn dino_pending_pages_skip_fresh_vectors_and_failure_markers() {
+        let conn = setup_test_db();
+        for id in ["001", "002", "003", "004", "005"] {
+            dino_row(&conn, id, &format!(r"D:\pics\{id}.jpg"), Some("v1"));
+        }
+        save_dino_embeddings(
+            &conn,
+            &[
+                (
+                    "001".into(),
+                    Some("v1".into()),
+                    vec![1; DINO_EMBEDDING_BYTES],
+                ),
+                ("002".into(), Some("v1".into()), vec![]),
+                ("003".into(), Some("v1".into()), vec![1]),
+                (
+                    "004".into(),
+                    Some("v1".into()),
+                    vec![1; DINO_EMBEDDING_BYTES],
+                ),
+            ],
+        )
+        .unwrap();
+        conn.execute("UPDATE images SET modified_at='v2' WHERE id='004'", [])
+            .unwrap();
+        let pending = get_pending_dino_batch(&conn, &[], None, 2).unwrap();
+        assert_eq!(
+            pending
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            ["003", "004"]
+        );
+        let next = get_pending_dino_batch(&conn, &[], Some("004"), 2).unwrap();
+        assert_eq!(
+            next.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            ["005"]
+        );
+        assert!(get_pending_dino_batch(&conn, &[], None, 0)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            get_dino_index_counts(&conn, &[]).unwrap(),
+            DinoIndexCounts {
+                total: 5,
+                indexed: 1,
+                skipped: 1
+            }
+        );
+        assert_eq!(
+            get_dino_batch_counts(&conn, &[], &["001", "002", "003", "missing"]).unwrap(),
+            DinoIndexCounts {
+                total: 3,
+                indexed: 1,
+                skipped: 1
+            }
+        );
+        assert_eq!(
+            get_dino_batch_counts(&conn, &[], &[]).unwrap(),
+            DinoIndexCounts::default()
+        );
+    }
+
+    #[test]
+    fn dino_queries_preserve_scope_escaping_and_null_versions() {
+        let conn = setup_test_db();
+        dino_row(&conn, "inside", r"D:\pics_100%\a.jpg", None);
+        dino_row(&conn, "outside", r"D:\picsX100Y\b.jpg", None);
+        dino_row(&conn, "sibling", r"D:\pics_100%extra\c.jpg", None);
+        let roots = vec![r"D:\pics_100%".into()];
+        assert_eq!(
+            get_pending_dino_batch(&conn, &roots, None, 100)
+                .unwrap()
+                .len(),
+            1
+        );
+        save_dino_embeddings(
+            &conn,
+            &[("inside".into(), None, vec![1; DINO_EMBEDDING_BYTES])],
+        )
+        .unwrap();
+        assert!(get_pending_dino_batch(&conn, &roots, None, 100)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            get_dino_index_counts(&conn, &roots).unwrap(),
+            DinoIndexCounts {
+                total: 1,
+                indexed: 1,
+                skipped: 0
+            }
+        );
+        assert_eq!(
+            get_dino_batch_counts(&conn, &roots, &["inside", "outside"])
+                .unwrap()
+                .total,
+            1
+        );
+    }
 
     #[test]
     fn test_phash_cache_expires_when_file_mtime_changes() {

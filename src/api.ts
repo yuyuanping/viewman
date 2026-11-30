@@ -107,6 +107,9 @@ export const api = {
    */
   findImagesLikeTemplate: (imageId: string) =>
     invoke<TemplateMatchResult>("find_images_like_template", { imageId }),
+  /** 每次最多补算 batchSize 张（含模板），0 = 只搜索已有索引。默认每批 100 张。 */
+  findImagesLikeTemplateDino: (imageId: string, batchSize = 100) =>
+    invoke<TemplateMatchResult>("find_images_like_template_dino", { imageId, batchSize }),
   /**
    * 上一趟检测的落盘结果（没有则 null）。检测一趟动辄几分钟，重启后先看缓存里的组，
    * 数字对不上 libraryCount 就说明库动过、结果不含新增的那批，界面得提示一句。
@@ -198,12 +201,17 @@ export interface TemplateMatchResult {
   skipped: number;
   /** knee 自适应的滑杆建议起点：每个模板的相似带尾巴位置不同 */
   suggested_threshold: number;
+  algorithm: "hash" | "dino";
+  indexed: number;
+  total: number;
+  batch?: { processed: number; remaining: number; cancelled: boolean };
 }
 
 /** 后端 template-progress 事件负载：补算缺失指纹的进度 */
 export interface TemplateProgressPayload {
   processed: number;
   total: number;
+  stage?: "model" | "embeddings" | "search";
 }
 
 /** 后端 duplicate-progress 事件负载 */

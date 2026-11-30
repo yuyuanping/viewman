@@ -6,6 +6,7 @@ mod potplayer;
 mod scanner;
 mod watcher;
 
+pub use commands::run_dino_index_cli;
 use commands::AppState;
 use db::init_db;
 use tauri::Manager;
@@ -39,6 +40,7 @@ pub fn run() {
                 db_path: db_path.to_string_lossy().to_string(),
                 cancel: std::sync::Mutex::new(std::collections::HashMap::new()),
                 thumb_running: std::sync::Mutex::new(std::collections::HashSet::new()),
+                dino_running: std::sync::Mutex::new(false),
             });
             // 缓存目录迁移自愈：thumbnail_path 存的是绝对路径，cache_dir 改变后
             // 旧前缀全部失效。把仍指向旧 app_data 缩略图目录的记录改指当前缓存
@@ -128,6 +130,7 @@ pub fn run() {
             commands::generate_image_thumbnails,
             commands::find_duplicate_images,
             commands::find_images_like_template,
+            commands::find_images_like_template_dino,
             commands::find_animated_images,
             commands::get_duplicate_cache,
             commands::get_video_duplicate_cache,

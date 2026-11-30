@@ -130,6 +130,10 @@ export function ImageLibrary({ libraryVersion, stats, refreshLibrary, selectedDi
     matches: templateMatches,
     imageById: templateIndex,
     skipped: templateSkipped,
+    indexStats: templateIndexStats,
+    batchSize: templateBatchSize,
+    setBatchSize: setTemplateBatchSize,
+    algorithm: templateAlgorithm,
     threshold: templateThreshold,
     setThreshold: setTemplateThreshold,
     searching: templateSearching,
@@ -540,6 +544,16 @@ export function ImageLibrary({ libraryVersion, stats, refreshLibrary, selectedDi
           matches={templateMatches}
           imageById={templateIndex}
           skipped={templateSkipped}
+          indexStats={templateIndexStats}
+          batchSize={templateBatchSize}
+          onBatchSize={setTemplateBatchSize}
+          algorithm={templateAlgorithm}
+          onRunAlgorithm={(mode, batchSize) => {
+            if (templateImage) void searchByTemplate(templateImage, mode, batchSize ?? templateBatchSize);
+          }}
+          onCancel={() => {
+            void api.cancelTask("dino").catch((e) => notify(`取消 DINOv2 索引失败：${String(e)}`, "error"));
+          }}
           threshold={templateThreshold}
           onThreshold={setTemplateThreshold}
           searching={templateSearching}

@@ -26,6 +26,11 @@ pub struct TemplateMatchResult {
     pub matches: Vec<TemplateMatch>,
     pub skipped: usize,
     pub suggested_threshold: u32,
+    pub algorithm: &'static str,
+    pub indexed: usize,
+    pub total: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<super::DinoBatchStats>,
 }
 
 /// knee 自适应阈值：命中距离排好序后找相邻距离间最大的断裂口，建议起点卡在
@@ -83,6 +88,8 @@ fn template_distance_to_rotations(
 struct TemplateProgress {
     processed: usize,
     total: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stage: Option<&'static str>,
 }
 
 /// 以一张图为模板找库里的相似图（以图搜图）：模板算四个方向的双指纹，和全库逐一比汉明距离。
@@ -147,6 +154,7 @@ pub async fn find_images_like_template(
                 TemplateProgress {
                     processed: 0,
                     total: need.len(),
+                    stage: None,
                 },
             );
             let (fresh, skipped) = ensure_sigs_for_template(&app, &rows, &need);
@@ -176,6 +184,10 @@ pub async fn find_images_like_template(
                 matches,
                 skipped,
                 suggested_threshold: suggested,
+                algorithm: "hash",
+                indexed: rows.len().saturating_sub(skipped),
+                total: rows.len(),
+                batch: None,
             })
         })
         .await
@@ -237,8 +249,14 @@ fn ensure_sigs_for_template(
                     }
                     let processed = done.fetch_add(1, Ordering::Relaxed) + 1;
                     if processed % EMIT_EVERY == 0 || processed == total {
-                        let _ =
-                            app.emit("template-progress", TemplateProgress { processed, total });
+                        let _ = app.emit(
+                            "template-progress",
+                            TemplateProgress {
+                                processed,
+                                total,
+                                stage: None,
+                            },
+                        );
                     }
                 }
                 if !batch.is_empty() {

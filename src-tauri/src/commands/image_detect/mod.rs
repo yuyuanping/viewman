@@ -2,9 +2,13 @@ use super::{read_cache, remove_cache, AppState, MapErrStr};
 use super::{DUPLICATE_CACHE, VIDEO_DUPLICATE_CACHE};
 
 mod detect_util;
+mod dino;
+mod dino_cli;
 mod duplicate;
 mod template;
 
+pub use dino::*;
+pub use dino_cli::run_dino_index_cli;
 pub use duplicate::*;
 pub use template::*;
 
