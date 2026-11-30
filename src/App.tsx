@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { morphFromOverlay, morphToOverlay } from "./mediaMorph";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Sidebar } from "./components/Sidebar";
+import { MediaTabs } from "./components/MediaTabs";
 import { QqBotPanel } from "./components/QqBotPanel";
 import { IconChevronLeft, IconChevronRight, IconX } from "./components/icons";
 import { useBotStatus } from "./hooks/useBotStatus";
@@ -533,6 +534,12 @@ function App() {
       return !v;
     });
   }, []);
+  const changeTabFromCollapsed = useCallback((next: MediaKind) => {
+    // 切换后把扫描/QQ 启停控制一起带回来，点当前页签也可展开。
+    setSidebarVisible(true);
+    localStorage.setItem(SIDEBAR_VISIBLE_KEY, "1");
+    changeTab(next);
+  }, [changeTab]);
 
   return (
     <div className="library-shell h-screen w-screen flex text-white overflow-hidden">
@@ -570,15 +577,26 @@ function App() {
         refreshBot={refreshBot}
       />
       )}
-      <button
+      {sidebarVisible && <button
+        type="button"
         onClick={toggleSidebar}
         className="shrink-0 w-7 self-stretch grid place-items-center text-gray-500 hover:text-white hover:bg-white/5 transition"
-        title={sidebarVisible ? "隐藏侧栏" : "显示侧栏"}
-        aria-label={sidebarVisible ? "隐藏侧栏" : "显示侧栏"}
+        title="隐藏侧栏"
+        aria-label="隐藏侧栏"
+        aria-controls="library-sidebar"
+        aria-expanded={true}
       >
-        {sidebarVisible ? <IconChevronLeft size={18} /> : <IconChevronRight size={18} />}
-      </button>
+        <IconChevronLeft size={18} />
+      </button>}
       <main className="library-main flex-1 flex flex-col gap-5 overflow-hidden">
+        {!sidebarVisible && (
+          <div className="library-navigation">
+            <MediaTabs tab={tab} onTabChange={changeTabFromCollapsed} videoCount={videos.length} imageCount={imageStats?.total ?? 0} />
+            <button type="button" onClick={toggleSidebar} className="flex items-center gap-1.5 text-sm text-gray-400 hover:text-white whitespace-nowrap" aria-controls="library-sidebar" aria-expanded={false}>
+              <IconChevronRight size={18} />显示侧栏
+            </button>
+          </div>
+        )}
         {/* 提示条：12px 圆角与卡片体系一致；左侧 3px 强调色竖条 + 轻内阴影，层级立起来 */}
         {(activeError || notice) && (
           <div role="alert" className="bg-amber-900/50 text-amber-100 px-3.5 py-2.5 rounded-xl text-sm flex justify-between items-center border border-amber-500/25 shadow-[inset_3px_0_0_#f59e0b66]">

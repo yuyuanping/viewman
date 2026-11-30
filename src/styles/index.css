@@ -127,7 +127,10 @@ h1, h2, h3 { text-wrap: balance; }
 }
 .media-context-menu button:hover { background: #788cff33; }
 
-/* 视频库 / 图片库切换：选中页签用主按钮同款渐变，语言统一 */
+/* 侧栏收起时保留所有功能入口，避免隐藏偏好让视频/QQ 看似丢失。 */
+.library-navigation { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; flex-shrink: 0; }
+.library-navigation .media-tabs { width: 320px; max-width: 100%; }
+/* 视频库 / 图片库 / QQ 切换：侧栏与顶栏共用 */
 .media-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #182231b3; border: 1px solid #ffffff10; }
 .media-tab {
   flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px;
