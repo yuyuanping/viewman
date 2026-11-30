@@ -3,7 +3,7 @@
 ## 环境要求
 
 - **Node.js**：建议 LTS（Vite 6 / Tailwind 4 要求 Node ≥ 18）。
-- **Rust**：stable 工具链（`edition = "2021"`）。Tauri 2 首次编译较慢。
+- **Rust**：已验证的工具链为 **1.96.0**（`edition = "2021"`），Windows CI 同样固定此版本。`ort-sys 2.0.0-rc.10` 的运行库复制逻辑依赖旧版 Cargo 目录布局，Rust 1.100.1 下会构建失败；升级工具链前应先验证 ONNX 依赖。Tauri 2 首次编译较慢。
 - **系统**：Windows 桌面端为主（PotPlayer 检测、注册表查找走 `winreg`）。
 - **ffmpeg / ffprobe**：需在系统 `PATH` 中。应用通过命令行调用，用于元数据探测、缩略图抽帧、HEVC 转码、动图检测。可用 `check_ffprobe` 命令验证可见性。
 - Windows release 版（GUI 子系统）调用 ffmpeg 时会闪黑窗，已由 `scanner::hidden_command` 的 `CREATE_NO_WINDOW` 屏蔽，无需用户处理。

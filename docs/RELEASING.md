@@ -20,7 +20,7 @@ npm run build
 npm run tauri build -- --ci
 ```
 
-Windows CI 会检查版本、更新日志、前端测试和构建、Rust 测试。完整打包在 Windows 上进行，安装器位于 `src-tauri/target/release/bundle/`。检查应用文件版本、MSI/NSIS 内的主程序与运行库，以及提取后命令行索引的实际推理。
+Windows CI 固定使用已验证的 Rust 1.96.0，检查版本、更新日志、前端测试和构建、Rust 测试。完整打包在相同工具链的 Windows 上进行，安装器位于 `src-tauri/target/release/bundle/`。检查应用文件版本、MSI/NSIS 内的主程序与运行库，以及提取后命令行索引的实际推理。
 
 ## 合并与发布
 
