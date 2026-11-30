@@ -2,6 +2,14 @@
 
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)，发布标签使用 `v主版本.次版本.修订版本`。
 
+## [0.2.1] - 2026-11-30
+
+### 修复
+
+- 修复收起侧栏后视频、图片和 QQ 入口全部隐藏的问题；收起状态下在主区域顶部保留三个入口，重启后仍可切换。
+- 从收起状态点击入口时展开对应侧栏，恢复视频/图片目录扫描和 QQ Bot 启停、NapCat 配置等控制项；也可通过文字按钮显示侧栏。
+- 保留原媒体库、播放记录、设置和 DINOv2 索引，升级不需要重置侧栏偏好。
+
 ## [0.2.0] - 2026-11-30
 
 ### 新增与改进
@@ -26,4 +34,5 @@
 - 统一前端、Cargo、Tauri 与锁文件版本号，新增版本更新及一致性检查命令。
 - 新增 Windows CI 和 GitHub 发版流程说明。
 
+[0.2.1]: https://github.com/yuyuanping/viewman/releases/tag/v0.2.1
 [0.2.0]: https://github.com/yuyuanping/viewman/releases/tag/v0.2.0

@@ -1,6 +1,6 @@
 {
   "productName": "viewman",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "identifier": "com.viewman.app",
   "build": {
     "frontendDist": "../dist",
