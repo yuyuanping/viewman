@@ -26,6 +26,11 @@ pub struct TemplateMatchResult {
     pub matches: Vec<TemplateMatch>,
     pub skipped: usize,
     pub suggested_threshold: u32,
+    pub algorithm: &'static str,
+    pub indexed: usize,
+    pub total: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<super::DinoBatchStats>,
 }
 
 /// knee 自适应阈值：命中距离排好序后找相邻距离间最大的断裂口，建议起点卡在
@@ -66,14 +71,28 @@ pub(crate) fn template_distance(phash: u64, dhash: u64, t_phash: u64, t_dhash: u
     (phash ^ t_phash).count_ones() + (dhash ^ t_dhash).count_ones()
 }
 
+fn template_distance_to_rotations(
+    phash: u64,
+    dhash: u64,
+    template_rotations: &[(u64, u64); 4],
+) -> u32 {
+    template_rotations
+        .iter()
+        .map(|&(t_phash, t_dhash)| template_distance(phash, dhash, t_phash, t_dhash))
+        .min()
+        .unwrap_or(u32::MAX)
+}
+
 /// 模板匹配的进度事件负载（事件名 template-progress）：只报补算指纹的张数
 #[derive(Clone, serde::Serialize)]
 struct TemplateProgress {
     processed: usize,
     total: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stage: Option<&'static str>,
 }
 
-/// 以一张图为模板找库里的相似图（以图搜图）：模板算一遍双指纹，和全库逐一比汉明距离。
+/// 以一张图为模板找库里的相似图（以图搜图）：模板算四个方向的双指纹，和全库逐一比汉明距离。
 /// 只做一趟一对一比对（18.6 万条毫秒级），指纹缺的现补（落库，下次就是零头）。
 /// 模板自己不进结果；同图副本距离 0，是最先该看到的那批。
 #[tauri::command]
@@ -104,10 +123,11 @@ pub async fn find_images_like_template(
                 .ok_or_else(|| "模板图已不在库里（可能刚被删除或移出扫描范围）。".to_string())?;
             let mut pairs: Vec<Option<(u64, u64)>> =
                 rows.iter().map(|row| row.cached_sigs()).collect();
-            // 模板没缓存指纹就先给自己算一份；缺 dhash 的旧行 cached_sigs 会整体当没有
+            // 生成模板的四向指纹；方向 0 仍以新鲜缓存为准，兼容现有库内哈希。
+            let mut template_rotations = scanner::image_hash_rotations(&rows[template_at].path)
+                .ok_or_else(|| "模板图解不出画面，没法当模板。".to_string())?;
             if pairs[template_at].is_none() {
-                let (phash, dhash) = scanner::image_hashes(&rows[template_at].path)
-                    .ok_or_else(|| "模板图解不出画面，没法当模板。".to_string())?;
+                let (phash, dhash) = template_rotations[0];
                 pairs[template_at] = Some((phash, dhash));
                 let row = &rows[template_at];
                 if let Ok(conn) = app.state::<AppState>().db.lock() {
@@ -122,7 +142,7 @@ pub async fn find_images_like_template(
                     );
                 }
             }
-            let (t_phash, t_dhash) = pairs[template_at].unwrap();
+            template_rotations[0] = pairs[template_at].unwrap();
 
             // 缺指纹的现补：复用重复检测那套按线程分片的补算（进度推到 template-progress 频道），
             // 补出来的直接拿进比对，落库留给下一趟当缓存
@@ -134,6 +154,7 @@ pub async fn find_images_like_template(
                 TemplateProgress {
                     processed: 0,
                     total: need.len(),
+                    stage: None,
                 },
             );
             let (fresh, skipped) = ensure_sigs_for_template(&app, &rows, &need);
@@ -148,7 +169,7 @@ pub async fn find_images_like_template(
                 let sigs = fresh_by_id.remove(&row.id).or_else(|| pairs[index]);
                 // 解不出画面的进不了比对：返回值里带上张数，别让"没匹配"被当成定论
                 if let Some((phash, dhash)) = sigs {
-                    let dd = template_distance(phash, dhash, t_phash, t_dhash);
+                    let dd = template_distance_to_rotations(phash, dhash, &template_rotations);
                     if dd <= TEMPLATE_DISTANCE_MAX {
                         matches.push(TemplateMatch {
                             id: row.id.clone(),
@@ -163,12 +184,28 @@ pub async fn find_images_like_template(
                 matches,
                 skipped,
                 suggested_threshold: suggested,
+                algorithm: "hash",
+                indexed: rows.len().saturating_sub(skipped),
+                total: rows.len(),
+                batch: None,
             })
         })
         .await
         .map_err_str()??;
 
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn template_distance_uses_the_closest_orientation() {
+        let rotations = [(u64::MAX, u64::MAX), (0, 0), (u64::MAX, 0), (0, u64::MAX)];
+        assert_eq!(template_distance(0, 0, rotations[0].0, rotations[0].1), 128);
+        assert_eq!(template_distance_to_rotations(0, 0, &rotations), 0);
+    }
 }
 
 /// 模板匹配里补缺失指纹：与 ensure_sigs 同一套线程分片和落库节奏，
@@ -212,8 +249,14 @@ fn ensure_sigs_for_template(
                     }
                     let processed = done.fetch_add(1, Ordering::Relaxed) + 1;
                     if processed % EMIT_EVERY == 0 || processed == total {
-                        let _ =
-                            app.emit("template-progress", TemplateProgress { processed, total });
+                        let _ = app.emit(
+                            "template-progress",
+                            TemplateProgress {
+                                processed,
+                                total,
+                                stage: None,
+                            },
+                        );
                     }
                 }
                 if !batch.is_empty() {

@@ -147,6 +147,8 @@ pub struct AppState {
     /// 正在跑封面批次的库（按进度事件名占位）：挡住同一库的两个批次并发——
     /// 启动自动续跑和用户手动点击撞上、StrictMode 双挂载各调一次续跑，都靠它兜住
     pub thumb_running: Mutex<std::collections::HashSet<&'static str>>,
+    /// DINOv2 全库嵌入生成同一时间只允许一个任务运行。
+    pub dino_running: Mutex<bool>,
 }
 
 /// 是否疑似库损坏类错误（malformed/corrupt）：删/写在这种错上值得原地重建 FTS 后重试一次

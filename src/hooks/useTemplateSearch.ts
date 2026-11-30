@@ -27,6 +27,14 @@ export const TEMPLATE_THRESHOLD_MAX = 48;
 
 const NO_INDEX = new Map<string, Image>();
 const NO_MATCHES: TemplateMatch[] = [];
+export type TemplateAlgorithm = "hash" | "dino";
+export interface DinoIndexStats {
+  indexed: number;
+  total: number;
+  remaining: number;
+  processed: number;
+  cancelled: boolean;
+}
 
 /**
  * 模板匹配（以图搜图）：选定一张图当模板，后端比一遍全库指纹，命中按距离升序。
@@ -38,54 +46,77 @@ export function useTemplateSearch({ fetchImagesByIds, libraryVersion, setSelectM
   const [skipped, setSkipped] = useState(0);
   const [threshold, setThreshold] = useState(TEMPLATE_THRESHOLD_DEFAULT);
   const [searching, setSearching] = useState(false);
-  const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null);
+  const [progress, setProgress] = useState<{ processed: number; total: number; stage?: "model" | "embeddings" | "search" } | null>(null);
+  const [indexStats, setIndexStats] = useState<DinoIndexStats | null>(null);
+  const [batchSize, setBatchSize] = useState(100);
+  const runningRef = useRef(false);
   const [panelOpen, setPanelOpen] = useState(false);
   /** 命中条目的元数据（缩略图/尺寸/体积），按 id 现查 */
   const [imageById, setImageById] = useState<Map<string, Image>>(NO_INDEX);
+  const [algorithm, setAlgorithm] = useState<TemplateAlgorithm>("dino");
 
   // 收不到只是看不到补算进度，结束时仍会拿到完整结果
   useTauriEvent<TemplateProgressPayload>("template-progress", (payload) => {
-    const { processed, total } = payload;
-    setProgress(total === 0 ? null : { processed, total });
+    const { processed, total, stage } = payload;
+    setProgress(total === 0 ? null : { processed, total, stage });
   });
 
-  const search = useCallback(async (tpl: Image) => {
+  const search = useCallback(async (tpl: Image, mode: TemplateAlgorithm = "dino", dinoBatchSize = 100) => {
+    if (runningRef.current) return;
+    runningRef.current = true;
+    const continuing = mode === "dino" && algorithm === "dino" && template?.id === tpl.id;
     setTemplate(tpl);
-    setMatches(NO_MATCHES);
-    setSkipped(0);
+    if (!continuing) {
+      setMatches(NO_MATCHES);
+      setImageById(NO_INDEX);
+      setSkipped(0);
+      setIndexStats(null);
+    }
+    setAlgorithm(mode);
     setPanelOpen(true);
     setSearching(true);
     setProgress(null);
     try {
-      const result = await api.findImagesLikeTemplate(tpl.id);
+      const result = mode === "dino"
+        ? await api.findImagesLikeTemplateDino(tpl.id, dinoBatchSize)
+        : await api.findImagesLikeTemplate(tpl.id);
       setMatches(result.matches);
       setSkipped(result.skipped);
+      setIndexStats({ indexed: result.indexed, total: result.total,
+        remaining: result.batch?.remaining ?? 0, processed: result.batch?.processed ?? 0,
+        cancelled: result.batch?.cancelled ?? false });
       // knee 自适应：每个模板的相似带尾巴位置不同，滑杆起点跟着后端建议走
-      setThreshold(Math.min(result.suggested_threshold, TEMPLATE_THRESHOLD_MAX));
-      // knee 自适应：每个模板的相似带尾巴位置不同，滑杆起点跟着后端建议走
-      setThreshold(Math.min(result.suggested_threshold, TEMPLATE_THRESHOLD_MAX));
+      if (!continuing) setThreshold(Math.min(result.suggested_threshold, TEMPLATE_THRESHOLD_MAX));
       // 元数据现查：命中可能散在全库，不为它建整库索引。
       // 模板不覆盖——传进来的 tpl 本来就是全量元数据，再覆盖只会白查一趟
       const rows = await fetchImagesByIds(result.matches.map(m => m.id));
       setImageById(new Map(rows.map(image => [image.id, image])));
       if (result.matches.length === 0) {
-        notify(result.skipped > 0
+        notify(mode === "dino" && (result.batch?.remaining ?? 0) > 0
+          ? `当前已索引 ${result.indexed} 张中未找到相似图；还有 ${result.batch!.remaining} 张待处理，可继续下一批。`
+          : result.skipped > 0
           ? `没有找到相似的图片（另有 ${result.skipped} 张解不出指纹，未参与比对）。`
           : "没有找到相似的图片。");
       }
     } catch (e) {
-      setPanelOpen(false);
-      notify(`模板匹配失败：${String(e)}`, "error");
+      if (mode === "dino" && String(e).includes("取消")) {
+        notify(String(e));
+      } else {
+        if (mode !== "dino") setPanelOpen(false);
+        notify(`模板匹配失败：${String(e)}`, "error");
+      }
     } finally {
       setSearching(false);
       setProgress(null);
+      runningRef.current = false;
     }
-  }, [fetchImagesByIds, notify]);
+  }, [fetchImagesByIds, notify, algorithm, template]);
 
   const clear = useCallback(() => {
     setTemplate(null);
     setMatches(NO_MATCHES);
     setSkipped(0);
+    setIndexStats(null);
     setImageById(NO_INDEX);
     setPanelOpen(false);
   }, []);
@@ -136,9 +167,13 @@ export function useTemplateSearch({ fetchImagesByIds, libraryVersion, setSelectM
     matches,
     imageById,
     skipped,
+    indexStats,
+    batchSize,
+    setBatchSize,
     threshold,
     setThreshold,
     searching,
+    algorithm,
     progress,
     panelOpen,
     setPanelOpen,

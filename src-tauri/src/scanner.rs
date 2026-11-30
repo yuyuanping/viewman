@@ -431,6 +431,13 @@ pub fn image_hashes(path: &str) -> Option<(u64, u64)> {
     Some(gray_hashes(&pixels))
 }
 
+/// 模板搜索用的四向指纹：原图及顺时针旋转 90/180/270 度。
+/// 只扩展查询模板，不改变库内缓存口径，也不影响重复检测。
+pub fn image_hash_rotations(path: &str) -> Option<[(u64, u64); 4]> {
+    let pixels = gray32(path, None)?;
+    Some(gray_hash_rotations(&pixels))
+}
+
 /// 缩到 32×32 的灰度像素。图片、视频抽帧、缩略图三条路都从这里出发，
 /// 保证比对双方看到的是同一套降采样口径（换了口径，指纹就对不上了）。
 /// `seek` 放在 `-i` 之前：那是输入侧的快进定位，40 分钟的片子也是几十毫秒。
@@ -488,6 +495,26 @@ pub fn gray_hashes(pixels: &[u8; 32 * 32]) -> (u64, u64) {
         *slot = byte as f64;
     }
     (phash_from_gray(&floats), dhash_from_gray(&floats))
+}
+
+fn gray_hash_rotations(pixels: &[u8; 32 * 32]) -> [(u64, u64); 4] {
+    let mut variants = [(0, 0); 4];
+    let mut rotated = *pixels;
+    for variant in &mut variants {
+        *variant = gray_hashes(&rotated);
+        rotated = rotate_gray32_clockwise(&rotated);
+    }
+    variants
+}
+
+fn rotate_gray32_clockwise(pixels: &[u8; 32 * 32]) -> [u8; 32 * 32] {
+    let mut rotated = [0; 32 * 32];
+    for y in 0..32 {
+        for x in 0..32 {
+            rotated[x * 32 + (31 - y)] = pixels[y * 32 + x];
+        }
+    }
+    rotated
 }
 
 /// 从视频某个时间点抽一帧算双指纹。定位点落在无帧区间时回退首帧再试一次
@@ -879,6 +906,18 @@ mod tests {
             *px = (31 - i % 32) as f64;
         }
         assert_eq!(dhash_from_gray(&pixels), 0);
+    }
+
+    #[test]
+    fn test_gray_hash_rotations_include_all_quarter_turns() {
+        let pixels = std::array::from_fn(|i| ((i * 37 + i / 32 * 11) % 256) as u8);
+        let variants = gray_hash_rotations(&pixels);
+        let mut rotated = pixels;
+        for variant in variants {
+            assert_eq!(variant, gray_hashes(&rotated));
+            rotated = rotate_gray32_clockwise(&rotated);
+        }
+        assert_eq!(rotated, pixels, "四次 90 度旋转应回到原图");
     }
 
     #[test]

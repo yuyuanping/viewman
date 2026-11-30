@@ -89,6 +89,11 @@ pub(crate) fn create_tables(conn: &Connection) -> Result<()> {
             is_animated INTEGER,
             pdq BLOB
         );
+        CREATE TABLE IF NOT EXISTS image_dino_embeddings (
+            image_id TEXT PRIMARY KEY,
+            modified_at TEXT,
+            embedding BLOB NOT NULL
+        );
         -- 全文索引：文件名/路径 FTS5，前缀搜索从 O(N) LIKE 到毫秒级 MATCH；
         -- content 同步由触发器维护，老库 ensure_fts 回填
         CREATE VIRTUAL TABLE IF NOT EXISTS videos_fts USING fts5(filename, path, content='videos', content_rowid='rowid');
@@ -200,6 +205,19 @@ pub(crate) fn ensure_columns(conn: &Connection) -> Result<()> {
     // 动图判定缓存：NULL = 没判定过（新入库 / 文件改动后作废），判过就沿用结论
     if !image_columns.is_empty() && !has_column("is_animated") {
         conn.execute("ALTER TABLE images ADD COLUMN is_animated INTEGER", [])?;
+    }
+    if !image_columns.is_empty() {
+        conn.execute_batch(
+            "CREATE TRIGGER IF NOT EXISTS images_dino_embedding_delete
+             AFTER DELETE ON images BEGIN
+                 DELETE FROM image_dino_embeddings WHERE image_id = old.id;
+             END;
+             CREATE TRIGGER IF NOT EXISTS images_dino_embedding_stale
+             AFTER UPDATE OF path, modified_at ON images
+             WHEN old.path IS NOT new.path OR old.modified_at IS NOT new.modified_at BEGIN
+                 DELETE FROM image_dino_embeddings WHERE image_id = old.id;
+             END;",
+        )?;
     }
     Ok(())
 }

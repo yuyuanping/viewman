@@ -1,7 +1,8 @@
 [package]
 name = "viewman"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
+default-run = "viewman"
 
 # dev 构建不生成调试信息：debug 目录曾膨胀到 7 GB
 #
@@ -39,6 +40,11 @@ winreg = "0.52"
 trash = "3"
 notify = "6"
 wait-timeout = "0.2"
+ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "download-binaries", "copy-dylibs"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+sha2 = "0.10"
+half = "2"
+image_decode = { package = "image", version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 
 [dev-dependencies]
 # PDQ vendor 对拍：只在测试里引用参考实现，不进产物

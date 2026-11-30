@@ -53,10 +53,13 @@
 | 命令 | 说明 | 返回 / 事件 |
 |---|---|---|
 | `find_duplicate_images(pixel_verify)` | 重复图（双哈希 + 32×32 像素定组） | `DuplicateReport` + `duplicate-progress` |
-| `find_images_like_template(image_id)` | 模板搜索（以图搜图） | `TemplateMatchResult` + `template-progress` |
+| `find_images_like_template(image_id)` | 哈希备用检索（pHash + dHash，支持四向旋转） | `TemplateMatchResult` + `template-progress` |
+| `find_images_like_template_dino(image_id, batch_size?)` | 默认 DINOv2 视觉检索；默认补算 100 张，最多 1000 张，0 表示只搜已有索引 | `TemplateMatchResult` + `template-progress` |
 | `find_animated_images()` | 动图检测（嗅探真实动图标志） | `string[]` |
 | `get_duplicate_cache()` | 上次重复/相似检测落盘结果 | `DuplicateCache \| null` |
 | `clear_detection_cache(which)` | 清检测缓存（duplicate/videoDuplicate） | `void` |
+
+`TemplateMatchResult` 包含 `matches: {id, distance}[]`、`skipped`、`suggested_threshold`、`algorithm: "hash" | "dino"`、`indexed`、`total`；DINOv2 另外返回 `batch: {processed, remaining, cancelled}`。DINO 距离为 `100 × (1 − 余弦相似度)`，越小越相近，后端最多返回距离 48 以内的命中。`indexed` 为有效向量数，`skipped` 为已处理但无法解码的图片数，`remaining` 为待处理数；索引未完成时结果只覆盖已索引图片。
 
 ## 播放器（PotPlayer 联动）
 
@@ -78,7 +81,7 @@
 | `check_db_integrity()` | 数据库自检，返回 `"ok"` 或损坏描述 | `string` |
 | `rebuild_fts_indexes()` | 无损重建 FTS 索引 | `string` |
 | `db_file_path()` | 库文件路径（手动恢复用） | `string` |
-| `cancel_task(task)` | 取消长任务（scan-video/scan-image/hevc/thumb-*） | `void` |
+| `cancel_task(task)` | 取消长任务（scan-video/scan-image/hevc/thumb-*/dino） | `void` |
 
 ## 事件清单
 
@@ -94,5 +97,5 @@
 | `hevc-progress` | `HevcProgressPayload` | HEVC 转码进度 |
 | `hevc-detect-progress` | `HevcDetectProgressPayload` | HEVC 查找进度 |
 | `duplicate-progress` / `video-duplicate-progress` | `DuplicateProgressPayload` | 查重（sigs / grouping 两阶段） |
-| `template-progress` | `TemplateProgressPayload` | 模板搜索补指纹进度 |
+| `template-progress` | `TemplateProgressPayload` | 模板搜索进度；DINOv2 的 `stage` 为 model / embeddings / search，哈希检索不带 stage |
 | `player-progress` | — | PotPlayer 播放进度轮询 |

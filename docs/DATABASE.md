@@ -68,6 +68,16 @@
 | sig_modified_at | TEXT | 指纹时间戳 |
 | is_animated | INTEGER | 动图判定缓存（NULL=未判定/已失效） |
 
+### image_dino_embeddings
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| image_id | TEXT PK | 对应 images.id，图片删除时由触发器清理 |
+| modified_at | TEXT | 计算向量时的文件修改时间，NULL 用 `IS` 匹配 |
+| embedding | BLOB NOT NULL | 384 字节的 int8 量化 DINOv2 向量；空 BLOB 为解码失败标记 |
+
+启动迁移幂等创建该表及 `images_dino_embedding_delete` / `images_dino_embedding_stale` 触发器；图片删除、`path` 或 `modified_at` 变化时删除对应向量。检查点写入时再次匹配当前修改时间，防止并发扫描后把过期结果写回。其他长度的 BLOB 视为损坏待重算。索引查询沿用图片库扫描范围，文件锁 `<数据库名>.dino.lock` 保证桌面端与命令行只运行一个生成任务。
+
 ### settings
 
 | 字段 | 类型 | 说明 |

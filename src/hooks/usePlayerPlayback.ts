@@ -3,14 +3,9 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { api } from "../api";
 import type { Video } from "../types";
 import { hevcNativeSupported } from "../utils";
+import { loadRate, loadVolume, RATE_KEY, RATES, VOLUME_KEY } from "./playerSettings";
 
-export const RATES = [0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5] as const;
-export const RATE_KEY = "viewman.playbackRate";
-
-export function loadRate(): number {
-  const saved = Number(localStorage.getItem(RATE_KEY));
-  return (RATES as readonly number[]).includes(saved) ? saved : 1;
-}
+export { loadRate, loadVolume, RATE_KEY, RATES, VOLUME_KEY } from "./playerSettings";
 
 interface UsePlayerPlaybackProps {
   video: Video;
@@ -25,6 +20,7 @@ interface UsePlayerPlaybackProps {
 export function usePlayerPlayback({ video, initialPosition, onProgress, playlist, onSelect }: UsePlayerPlaybackProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const currentTimeRef = useRef(0);
+  const lastAudibleVolume = useRef(loadVolume() || 1);
   const alive = useRef(true);
   const lastSaved = useRef(initialPosition);
   const saving = useRef(false);
@@ -34,6 +30,9 @@ export function usePlayerPlayback({ video, initialPosition, onProgress, playlist
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [rate, setRate] = useState(loadRate);
+  const [volume, setVolume] = useState(loadVolume);
+  const [muted, setMuted] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [progressError, setProgressError] = useState<string | null>(null);
   const [fileReadable, setFileReadable] = useState(false);
@@ -53,6 +52,7 @@ export function usePlayerPlayback({ video, initialPosition, onProgress, playlist
     currentTimeRef.current = 0;
     setCurrentTime(0);
     setDuration(0);
+    setPlaying(false);
     lastSaved.current = initialPosition;
     setPlaybackError(null);
     setProgressError(null);
@@ -118,6 +118,7 @@ export function usePlayerPlayback({ video, initialPosition, onProgress, playlist
     el.play()
       .catch(() => {
         el.muted = true;
+        setMuted(true);
         el.play()
           .then(() => setAutoMuted(true))
           .catch(() => undefined);
@@ -142,8 +143,19 @@ export function usePlayerPlayback({ video, initialPosition, onProgress, playlist
     }
 
     el.playbackRate = rate;
+    el.volume = volume;
+    setMuted(el.muted);
     tryPlay(el);
-  }, [initialPosition, rate, video.duration, tryPlay]);
+  }, [initialPosition, rate, video.duration, volume, tryPlay]);
+
+  const handlePlay = useCallback(() => setPlaying(true), []);
+  const handlePause = useCallback(() => setPlaying(false), []);
+  const handleVolumeChange = useCallback(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    setVolume(el.volume);
+    setMuted(el.muted);
+  }, []);
 
   const handleTimeUpdate = useCallback(() => {
     const el = videoRef.current;
@@ -208,6 +220,7 @@ export function usePlayerPlayback({ video, initialPosition, onProgress, playlist
     if (!el) return;
     if (el.paused) {
       el.muted = false;
+      setMuted(false);
       setAutoMuted(false);
       tryPlay(el);
     } else {
@@ -256,9 +269,47 @@ export function usePlayerPlayback({ video, initialPosition, onProgress, playlist
     const el = videoRef.current;
     if (!el) return;
     el.muted = false;
+    setMuted(false);
     clearAutoMuted();
     if (el.paused) tryPlay(el);
   }, [tryPlay, clearAutoMuted]);
+
+  const setPlayerVolume = useCallback((value: number) => {
+    if (!Number.isFinite(value)) return;
+    const next = Math.min(1, Math.max(0, value));
+    setVolume(next);
+    localStorage.setItem(VOLUME_KEY, String(next));
+    if (next > 0) lastAudibleVolume.current = next;
+    const el = videoRef.current;
+    if (el) {
+      el.volume = next;
+      if (next > 0 && el.muted) {
+        el.muted = false;
+        setMuted(false);
+        setAutoMuted(false);
+      }
+    }
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (el.volume === 0) {
+      setPlayerVolume(lastAudibleVolume.current);
+      return;
+    }
+    el.muted = !el.muted;
+    setMuted(el.muted);
+    setAutoMuted(false);
+  }, [setPlayerVolume]);
+
+  const changeVolume = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    setPlayerVolume(Number(e.target.value));
+  }, [setPlayerVolume]);
+
+  const adjustVolume = useCallback((delta: number) => {
+    setPlayerVolume((videoRef.current?.volume ?? volume) + delta);
+  }, [setPlayerVolume, volume]);
 
   const changeRate = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
     const value = Number(e.target.value);
@@ -286,7 +337,13 @@ export function usePlayerPlayback({ video, initialPosition, onProgress, playlist
     currentTime,
     duration,
     rate,
+    volume,
+    muted,
+    playing,
     changeRate,
+    changeVolume,
+    adjustVolume,
+    toggleMute,
     stepRate,
     autoMuted,
     unmute,
@@ -298,6 +355,9 @@ export function usePlayerPlayback({ video, initialPosition, onProgress, playlist
     dismissError,
     handlePlaybackError,
     handleLoadedMetadata,
+    handlePlay,
+    handlePause,
+    handleVolumeChange,
     handleTimeUpdate,
     handleEnded,
     stepVideo,

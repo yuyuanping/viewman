@@ -119,3 +119,31 @@ export const IconSkipForward = (p: IconProps) => (
     <path d="M19 5v14" />
   </Icon>
 );
+
+/** 播放 */
+export const IconPlay = (p: IconProps) => (
+  <Icon {...p}><path d="m8 5 12 7-12 7V5Z" fill="currentColor" stroke="none" /></Icon>
+);
+
+/** 暂停 */
+export const IconPause = (p: IconProps) => (
+  <Icon {...p}><path d="M8 5h3v14H8zM15 5h3v14h-3z" fill="currentColor" stroke="none" /></Icon>
+);
+
+/** 音量开启 */
+export const IconVolume = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+    <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+    <path d="M19 5a10 10 0 0 1 0 14" />
+  </Icon>
+);
+
+/** 静音 */
+export const IconVolumeMute = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+    <path d="m16 9 5 6" />
+    <path d="m21 9-5 6" />
+  </Icon>
+);
