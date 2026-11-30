@@ -36,6 +36,8 @@ npm run tauri build
 
 `tauri.conf.json` 关键项：`identifier = com.viewman.app`、窗口 1280×800、`bundle.targets = "all"`、图标 `icons/icon.ico`。
 
+NSIS 安装器通过 `src-tauri/nsis/hooks.nsh` 从编译产物目录携带 `DirectML.dll`，卸载时清理；MSI 由 Tauri 自动收集同目录 DLL。仅更新安装器配置时可用 `npm run tauri bundle -- --ci` 重新打包已构建的程序。
+
 ## 测试
 
 ```bash
